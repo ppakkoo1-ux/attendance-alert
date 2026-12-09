@@ -40,9 +40,19 @@ object Att {
     /** 서류가 필요한 모든 출결에 기본으로 들어가는 서류 */
     const val REQUIRED_DOC = "출결신고서"
 
-    /** 기록의 증빙서류 목록: 출결신고서 + 입력한 서류 */
-    fun docsOf(r: Record): List<String> =
-        if (!r.needsDoc) emptyList() else (listOf(REQUIRED_DOC) + Prefs.splitDocs(r.docs)).distinct()
+    const val TRIP_DOC = "체험학습결과보고서"
+
+    /** 자동으로 들어가는 서류: 체험학습은 결과보고서, 그 외는 출결신고서 */
+    fun requiredDocOf(r: Record): String =
+        if (r.memo.trim().startsWith("체험학습")) TRIP_DOC else REQUIRED_DOC
+
+    /** 기록의 증빙서류 목록: 자동 서류 + 입력한 서류 (체험학습에는 출결신고서를 넣지 않음) */
+    fun docsOf(r: Record): List<String> {
+        if (!r.needsDoc) return emptyList()
+        val req = requiredDocOf(r)
+        val rest = Prefs.splitDocs(r.docs).filter { !(req == TRIP_DOC && it == REQUIRED_DOC) }
+        return (listOf(req) + rest).distinct()
+    }
 
     /** 카드용 줄임말: 질병결, 인정조 3-6, 미인정지 1, 질병과 4 … */
     fun shortLabel(r: Record): String {

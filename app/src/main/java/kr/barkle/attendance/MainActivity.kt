@@ -349,14 +349,15 @@ class MainActivity : Activity() {
 
     /** 증빙서류 입력 팝업: 출결신고서는 자동, 자주 쓰는 서류는 체크, 그 외는 직접 입력(쉼표 구분) */
     private fun docsDialog(r: Record, s: Student) {
-        val presets = Prefs.docPresets(this).filter { it != Att.REQUIRED_DOC }
-        val current = Prefs.splitDocs(r.docs).filter { it != Att.REQUIRED_DOC }
+        val required = Att.requiredDocOf(r)
+        val presets = Prefs.docPresets(this).filter { it != required && it != Att.REQUIRED_DOC }
+        val current = Prefs.splitDocs(r.docs).filter { it != required && it != Att.REQUIRED_DOC }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
         }
         box.addView(CheckBox(this).apply {
-            text = "${Att.REQUIRED_DOC} (자동)"
+            text = "$required (자동)"
             textSize = 16f
             isChecked = true
             isEnabled = false
