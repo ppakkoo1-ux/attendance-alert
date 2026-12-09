@@ -189,12 +189,13 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_HORIZONTAL
                 // 모든 카드에 테두리 (표시 없는 학생도 칸이 구분되도록)
                 background = rounded(Color.parseColor(bg), dp(10).toFloat(), dp(1), Color.parseColor("#9E9E9E"))
-                setPadding(dp(2), dp(5), dp(2), dp(4))
+                setPadding(dp(2), dp(5), dp(2), dp(3))
                 isClickable = true
                 isLongClickable = true
                 addView(TextView(this@MainActivity).apply {
                     text = "${s.num} ${s.name}"
                     textSize = 12f
+                    setTypeface(typeface, Typeface.BOLD)
                     isSingleLine = true
                     ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
@@ -204,7 +205,6 @@ class MainActivity : Activity() {
                     addView(TextView(this@MainActivity).apply {
                         text = r.joinToString("\n") { Att.shortLabel(it) }
                         textSize = 13f
-                        setTypeface(typeface, Typeface.BOLD)
                         gravity = Gravity.CENTER
                         setTextColor(Color.parseColor(fg))
                         setPadding(0, dp(5), 0, 0)
@@ -250,7 +250,7 @@ class MainActivity : Activity() {
                 GridLayout.spec(GridLayout.UNDEFINED, 1f)
             ).apply {
                 width = 0
-                height = maxOf(dp(64), dp(40) + dp(18) * r.size) + (if (homeroomLate) dp(16) else 0)
+                height = maxOf(dp(64), dp(40) + dp(18) * r.size)
                 setMargins(dp(3), dp(3), dp(3), dp(3))
             }
             grid.addView(b, p)
