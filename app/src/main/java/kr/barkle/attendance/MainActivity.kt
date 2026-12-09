@@ -187,7 +187,8 @@ class MainActivity : Activity() {
             val b = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                background = rounded(Color.parseColor(bg), dp(10).toFloat())
+                // 모든 카드에 테두리 (표시 없는 학생도 칸이 구분되도록)
+                background = rounded(Color.parseColor(bg), dp(10).toFloat(), dp(1), Color.parseColor("#9E9E9E"))
                 setPadding(dp(2), dp(5), dp(2), dp(4))
                 isClickable = true
                 isLongClickable = true
