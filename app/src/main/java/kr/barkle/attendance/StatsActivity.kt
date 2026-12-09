@@ -100,11 +100,15 @@ class StatsActivity : Activity() {
 
         val (rows, recs) = Stats.compute(db, start, end)
         val smap = db.studentMap()
+        // 조회지각: 앱 통계에만 표시 (나이스 형식 PDF에는 넣지 않음)
+        val lates = db.homeroomLates(start.toString(), end.toString())
+        val lateCount = lates.groupingBy { it.second }.eachCount()
 
         root.addView(section("합계 (${recs.size}건)"))
         val total = IntArray(Att.CATEGORIES.size * Att.REASONS.size)
         rows.forEach { r -> r.counts.forEachIndexed { i, n -> total[i] += n } }
         root.addView(label(Stats.summary(total).ifBlank { "기록 없음" }, 15f))
+        root.addView(label("조회지각 ${lates.size}회", 15f))
 
         root.addView(
             hrow(
@@ -113,24 +117,32 @@ class StatsActivity : Activity() {
             )
         )
         if (byStudent) {
-            val withRecs = rows.filter { it.total > 0 }
+            val withRecs = rows.filter { it.total > 0 || (lateCount[it.student.id] ?: 0) > 0 }
             if (withRecs.isEmpty()) root.addView(label("기록 없음", 14f, color = "#666666"))
             for (r in withRecs) {
                 val tag = if (r.student.active) "" else " (명단 제외)"
                 root.addView(label("${r.student.num}번 ${r.student.name}$tag", 15f, true).apply { setPadding(0, dp(6), 0, 0) })
-                root.addView(label(Stats.summary(r.counts), 14f))
+                val late = lateCount[r.student.id]?.let { "조회지각 $it" }
+                root.addView(label(listOf(Stats.summary(r.counts), late ?: "").filter { it.isNotBlank() }.joinToString(" · "), 14f))
             }
         } else {
-            if (recs.isEmpty()) root.addView(label("기록 없음", 14f, color = "#666666"))
-            val byDate = recs.sortedWith(compareBy<Record>({ it.date }, { smap[it.studentId]?.num ?: 0 })).groupBy { it.date }
+            // (날짜, 번호, 줄) 목록으로 합쳐 날짜·번호순 정렬
+            val lines = mutableListOf<Triple<String, Int, String>>()
+            for (r in recs) {
+                val st = smap[r.studentId]
+                val per = if (r.periods.isNotBlank() && r.category != "결석") " (${r.periods})" else ""
+                val memo = if (r.memo.isNotBlank()) "  ${r.memo}" else ""
+                lines.add(Triple(r.date, st?.num ?: 0, "${st?.num ?: "?"}번 ${st?.name ?: "?"}  ${r.label}$per$memo"))
+            }
+            for ((date, sid) in lates) {
+                val st = smap[sid]
+                lines.add(Triple(date, st?.num ?: 0, "${st?.num ?: "?"}번 ${st?.name ?: "?"}  조회지각"))
+            }
+            if (lines.isEmpty()) root.addView(label("기록 없음", 14f, color = "#666666"))
+            val byDate = lines.sortedWith(compareBy({ it.first }, { it.second })).groupBy { it.first }
             for ((date, list) in byDate) {
                 root.addView(label(Att.short(date), 15f, true).apply { setPadding(0, dp(8), 0, 0) })
-                for (r in list) {
-                    val st = smap[r.studentId]
-                    val per = if (r.periods.isNotBlank() && r.category != "결석") " (${r.periods})" else ""
-                    val memo = if (r.memo.isNotBlank()) "  ${r.memo}" else ""
-                    root.addView(label("${st?.num ?: "?"}번 ${st?.name ?: "?"}  ${r.label}$per$memo", 14f))
-                }
+                for (l in list) root.addView(label(l.third, 14f))
             }
         }
 

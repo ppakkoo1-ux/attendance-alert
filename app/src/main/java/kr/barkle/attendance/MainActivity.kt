@@ -161,17 +161,25 @@ class MainActivity : Activity() {
         val smap = db.studentMap()
 
         // ---------- 조회 ----------
-        root.addView(section("조회 — 없는 학생을 누르세요 (다시 누르면 취소)"))
-        root.addView(label("길게 누르면 결석·지각·조퇴·결과를 입력합니다", 12f, color = "#666666"))
+        root.addView(section("조회 — 없는 학생을 누르세요"))
+        root.addView(
+            label(
+                "한 번 누르면 빨강(아직 안 옴), 등교하면 다시 눌러 출석 확인 → 카드에 '조회지각'이 남습니다. " +
+                    "조회지각을 지우려면 한 번 더 누르세요. 길게 누르면 결석·지각·조퇴·결과 입력.",
+                12f, color = "#666666"
+            )
+        )
 
         val grid = GridLayout(this).apply { columnCount = 5 }
         for (s in students) {
             val d = daily[s.id]
             val r = recBySid[s.id].orEmpty()
+            val absent = r.any { it.category == "결석" }
+            // 조회 때 없었다가 등교 확인된 학생 → 색은 원래대로, 카드 맨 아래에 '조회지각'
+            val homeroomLate = d != null && d.missing && d.arrived && !absent
             val (bg, fg) = when {
-                r.any { it.category == "결석" } -> "#6A4C93" to "#FFFFFF"
-                d != null && d.missing && d.arrived ->"#2E7D5B" to "#FFFFFF"
-                d?.missing == true -> "#D64545" to "#FFFFFF"
+                absent -> "#6A4C93" to "#FFFFFF"
+                d != null && d.missing && !d.arrived -> "#D64545" to "#FFFFFF"
                 r.isNotEmpty() -> "#E89B2C" to "#FFFFFF"
                 else -> "#EEEEEE" to "#222222"
             }
@@ -201,16 +209,32 @@ class MainActivity : Activity() {
                         setPadding(0, dp(5), 0, 0)
                     })
                 }
+                if (homeroomLate) {
+                    addView(View(this@MainActivity), LinearLayout.LayoutParams(MATCH, 0, 1f))
+                    addView(TextView(this@MainActivity).apply {
+                        text = "조회지각"
+                        textSize = 11f
+                        setTypeface(typeface, Typeface.BOLD)
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.parseColor(if (fg == "#FFFFFF") "#FFFFFF" else "#D64545"))
+                    })
+                }
                 setOnClickListener {
-                    if (d?.missing == true) {
-                        AlertDialog.Builder(this@MainActivity)
-                            .setMessage("${s.num}번 ${s.name} 학생을 '조회 때 없음'에서 취소할까요?")
-                            .setPositiveButton("취소하기") { _, _ -> db.setMissing(ds, s.id, false); render() }
+                    when {
+                        d == null || !d.missing -> {
+                            db.setMissing(ds, s.id, true)
+                            render()
+                        }
+                        !d.arrived -> {
+                            // 등교 확인: 색은 원래대로, 조회지각 표시는 남김
+                            db.setArrived(ds, s.id, true)
+                            render()
+                        }
+                        else -> AlertDialog.Builder(this@MainActivity)
+                            .setMessage("${s.num}번 ${s.name} 학생의 '조회지각' 표시를 지울까요?")
+                            .setPositiveButton("지우기") { _, _ -> db.setMissing(ds, s.id, false); render() }
                             .setNegativeButton("그대로 두기", null)
                             .show()
-                    } else {
-                        db.setMissing(ds, s.id, true)
-                        render()
                     }
                 }
                 setOnLongClickListener {
@@ -223,21 +247,21 @@ class MainActivity : Activity() {
                 GridLayout.spec(GridLayout.UNDEFINED, 1f)
             ).apply {
                 width = 0
-                height = maxOf(dp(64), dp(40) + dp(18) * r.size)
+                height = maxOf(dp(64), dp(40) + dp(18) * r.size) + (if (homeroomLate) dp(16) else 0)
                 setMargins(dp(3), dp(3), dp(3), dp(3))
             }
             grid.addView(b, p)
         }
         root.addView(grid)
         root.addView(
-            label("빨강: 조회 때 없음 · 초록: 출석 확인 · 보라: 결석 · 주황: 그 외 기록", 12f, color = "#666666")
+            label("빨강: 아직 안 옴 · 보라: 결석 · 주황: 그 외 출결 기록 · 아래 '조회지각': 조회 뒤 등교", 12f, color = "#666666")
         )
 
         // ---------- 조회 때 없던 학생 ----------
         val missing = students.filter { daily[it.id]?.missing == true }
         if (missing.isNotEmpty()) {
             val unresolved = db.unresolved(ds)
-            root.addView(section("조회 때 없던 학생 (미확인 ${unresolved.size}명)"))
+            root.addView(section("조회지각 (미확인 ${unresolved.size}명)"))
             for (s in missing) {
                 val d = daily.getValue(s.id)
                 val absentRecs = recBySid[s.id].orEmpty().filter { it.category == "결석" }

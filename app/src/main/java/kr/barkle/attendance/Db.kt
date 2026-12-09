@@ -142,6 +142,15 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.d
         )
     }
 
+    /** 조회지각: 조회 때 없었다가 등교 확인된 기록 (결석 기록이 있는 날 제외) → (날짜, 학생 id) */
+    fun homeroomLates(start: String, end: String): List<Pair<String, Long>> =
+        readableDatabase.rawQuery(
+            "SELECT d.date, d.student_id FROM daily d WHERE d.date>=? AND d.date<=? AND d.missing=1 AND d.arrived=1 " +
+                "AND NOT EXISTS (SELECT 1 FROM records r WHERE r.date=d.date AND r.student_id=d.student_id AND r.category='결석') " +
+                "ORDER BY d.date",
+            arrayOf(start, end)
+        ).collect { it.getString(0) to it.getLong(1) }
+
     /** 조회 때 없었고, 아직 출석 확인도 결석 기록도 없는 학생 */
     fun unresolved(date: String): List<Student> =
         readableDatabase.rawQuery(
