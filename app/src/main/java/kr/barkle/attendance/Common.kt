@@ -164,7 +164,7 @@ object Prefs {
     }
 
     // ---------- 증빙서류·학부모 문자 ----------
-    const val DEFAULT_DOC_PRESETS = "진료확인서, 처방전, 진단서, 학부모 의견서, 체험학습 결과보고서"
+    const val DEFAULT_DOC_PRESETS = "병원서류, 체험학습결과보고서"
     const val DEFAULT_SMS_TEMPLATE =
         "안녕하세요, {학교} {학년}학년 {반}반 담임 {담임}입니다. " +
             "{학생} 학생이 {날짜} {출결} 처리되어 아래 서류 제출이 필요합니다.\n" +
