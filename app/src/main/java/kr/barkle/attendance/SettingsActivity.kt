@@ -79,6 +79,25 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, HolidayActivity::class.java))
         })
 
+        // 학부모 문자
+        root.addView(section("증빙서류 · 학부모 문자"))
+        root.addView(label("자주 쓰는 증빙서류 (쉼표로 구분, 증빙서류 팝업의 체크 항목이 됩니다. 출결신고서는 자동 포함)", 13f, color = "#666666"))
+        val presets = multiline(Prefs.docPresetsText(this), Prefs.DEFAULT_DOC_PRESETS, 2)
+        root.addView(presets)
+        val teacher = field("담임 이름 (문자에 {담임}으로 들어감)", Prefs.teacherName(this))
+        root.addView(teacher)
+        val deadline = field("제출 기한 (일, 문자에 {기한}으로 들어감)", Prefs.docDeadline(this), true)
+        root.addView(deadline)
+        root.addView(
+            label(
+                "문자 문구 틀. 바꿔 넣는 칸: {학교} {학년} {반} {담임} {학생} {날짜} {출결} {교시} {사유} {서류} {기한}",
+                13f, color = "#666666"
+            )
+        )
+        val template = multiline(Prefs.smsTemplate(this), "", 6)
+        root.addView(template)
+        root.addView(btn("문구 틀 처음대로") { template.setText(Prefs.DEFAULT_SMS_TEMPLATE) })
+
         root.addView(btn("저장") {
             val parsed = parseRoster(roster.text.toString())
             val times = checkTimes.text.toString().split(",", " ").mapNotNull { Att.parseTime(it) }
@@ -98,6 +117,13 @@ class SettingsActivity : Activity() {
                         grade.text.toString().trim(),
                         classNo.text.toString().trim(),
                         pNums.joinToString(", ")
+                    )
+                    Prefs.saveSms(
+                        this,
+                        teacher.text.toString().trim(),
+                        deadline.text.toString().trim().ifEmpty { "3" },
+                        template.text.toString().ifBlank { Prefs.DEFAULT_SMS_TEMPLATE },
+                        Prefs.splitDocs(presets.text.toString()).joinToString(", ")
                     )
                     Alarms.scheduleAll(this)
                     toast("저장했습니다 (학생 ${parsed.size}명)")

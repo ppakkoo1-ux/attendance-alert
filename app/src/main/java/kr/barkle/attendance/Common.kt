@@ -37,6 +37,13 @@ object Att {
         else -> "${p}교시"
     }
 
+    /** 서류가 필요한 모든 출결에 기본으로 들어가는 서류 */
+    const val REQUIRED_DOC = "출결신고서"
+
+    /** 기록의 증빙서류 목록: 출결신고서 + 입력한 서류 */
+    fun docsOf(r: Record): List<String> =
+        if (!r.needsDoc) emptyList() else (listOf(REQUIRED_DOC) + Prefs.splitDocs(r.docs)).distinct()
+
     /** 카드용 줄임말: 질병결, 인정조 3-6, 미인정지 1, 질병과 4 … */
     fun shortLabel(r: Record): String {
         val c = when (r.category) {
@@ -155,6 +162,33 @@ object Prefs {
             .putString("periods", periods)
             .apply()
     }
+
+    // ---------- 증빙서류·학부모 문자 ----------
+    const val DEFAULT_DOC_PRESETS = "진료확인서, 처방전, 진단서, 학부모 의견서, 체험학습 결과보고서"
+    const val DEFAULT_SMS_TEMPLATE =
+        "안녕하세요, {학교} {학년}학년 {반}반 담임 {담임}입니다. " +
+            "{학생} 학생이 {날짜} {출결} 처리되어 아래 서류 제출이 필요합니다.\n" +
+            "제출 서류: {서류}\n" +
+            "{기한}일 이내에 학생 편으로 보내주시기 바랍니다. 감사합니다."
+
+    fun docPresetsText(c: Context): String = sp(c).getString("doc_presets", DEFAULT_DOC_PRESETS) ?: DEFAULT_DOC_PRESETS
+    fun docPresets(c: Context): List<String> = splitDocs(docPresetsText(c))
+    fun teacherName(c: Context): String = sp(c).getString("teacher_name", "") ?: ""
+    fun docDeadline(c: Context): String = sp(c).getString("doc_deadline", "3") ?: "3"
+    fun smsTemplate(c: Context): String = sp(c).getString("sms_template", DEFAULT_SMS_TEMPLATE) ?: DEFAULT_SMS_TEMPLATE
+
+    fun saveSms(c: Context, teacher: String, deadline: String, template: String, presets: String) {
+        sp(c).edit()
+            .putString("teacher_name", teacher)
+            .putString("doc_deadline", deadline)
+            .putString("sms_template", template)
+            .putString("doc_presets", presets)
+            .apply()
+    }
+
+    /** 쉼표 구분 목록 → 항목 (빈 칸·중복 제거) */
+    fun splitDocs(text: String): List<String> =
+        text.split(",", "\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     fun setHolidays(c: Context, text: String) {
         sp(c).edit().putString("holidays", text).apply()

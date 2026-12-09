@@ -22,12 +22,13 @@ data class Record(
     val docAlerted: Boolean,
     val periods: String,
     val grp: String,
+    val docs: String,
 ) {
     val label get() = Att.label(category, reason)
     val needsDoc get() = Att.needsDoc(category, reason)
 }
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.db", null, 3) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.db", null, 4) {
 
     companion object {
         @Volatile
@@ -50,14 +51,26 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.d
             "CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, " +
                 "student_id INTEGER NOT NULL, category TEXT NOT NULL, reason TEXT NOT NULL, " +
                 "memo TEXT NOT NULL DEFAULT '', doc_submitted INTEGER NOT NULL DEFAULT 0, " +
-                "doc_alerted INTEGER NOT NULL DEFAULT 0, periods TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '')"
+                "doc_alerted INTEGER NOT NULL DEFAULT 0, periods TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', docs TEXT NOT NULL DEFAULT '')"
         )
         db.execSQL("CREATE INDEX idx_records_date ON records(date)")
+        createContacts(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE records ADD COLUMN periods TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 3) db.execSQL("ALTER TABLE records ADD COLUMN grp TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE records ADD COLUMN docs TEXT NOT NULL DEFAULT ''")
+            createContacts(db)
+        }
+    }
+
+    /** 학부모 연락처 (휴대폰 연락처에서 고른 이름·번호) */
+    private fun createContacts(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS contacts(student_id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL)"
+        )
     }
 
     private fun cv(vararg pairs: Pair<String, Any?>) = ContentValues().apply {
@@ -165,17 +178,19 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.d
 
     private fun readRecords(where: String, args: Array<String>): List<Record> =
         readableDatabase.rawQuery(
-            "SELECT id, date, student_id, category, reason, memo, doc_submitted, doc_alerted, periods, grp " +
+            "SELECT id, date, student_id, category, reason, memo, doc_submitted, doc_alerted, periods, grp, docs " +
                 "FROM records WHERE $where ORDER BY date, id",
             args
         ).collect {
             Record(
                 it.getLong(0), it.getString(1), it.getLong(2), it.getString(3), it.getString(4),
-                it.getString(5), it.getInt(6) == 1, it.getInt(7) == 1, it.getString(8), it.getString(9)
+                it.getString(5), it.getInt(6) == 1, it.getInt(7) == 1, it.getString(8), it.getString(9), it.getString(10)
             )
         }
 
     fun records(date: String) = readRecords("date=?", arrayOf(date))
+
+    fun recordById(id: Long): Record? = readRecords("id=?", arrayOf(id.toString())).firstOrNull()
 
     fun recordsBetween(start: String, end: String) = readRecords("date>=? AND date<=?", arrayOf(start, end))
 
@@ -218,6 +233,25 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.d
             "id=?", arrayOf(id.toString())
         )
         if (category == "지각") setArrived(date, sid, true)
+    }
+
+    /** 증빙서류 입력: 기간으로 묶인 기록이면 묶음 전체에 적용 */
+    fun setDocs(id: Long, docs: String) {
+        writableDatabase.execSQL(
+            "UPDATE records SET docs=? WHERE id=? OR (grp<>'' AND grp=(SELECT grp FROM records WHERE id=?))",
+            arrayOf<Any>(docs, id, id)
+        )
+    }
+
+    fun parentContact(sid: Long): Pair<String, String>? =
+        readableDatabase.rawQuery("SELECT name, phone FROM contacts WHERE student_id=?", arrayOf(sid.toString()))
+            .use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else null }
+
+    fun setParentContact(sid: Long, name: String, phone: String) {
+        writableDatabase.insertWithOnConflict(
+            "contacts", null, cv("student_id" to sid, "name" to name, "phone" to phone),
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
     }
 
     /** 서류 제출 체크: 기간으로 묶인 기록이면 묶음 전체에 적용 */

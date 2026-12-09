@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.graphics.Typeface
 import android.text.TextUtils
@@ -33,6 +34,10 @@ import java.time.LocalDate
 import kotlin.math.abs
 
 class MainActivity : Activity() {
+
+    companion object {
+        private const val REQ_CONTACT = 41
+    }
 
     private var date: LocalDate = LocalDate.now()
     private lateinit var scroll: ScrollView
@@ -302,14 +307,11 @@ class MainActivity : Activity() {
                 val per = if (r.periods.isNotBlank() && r.category != "결석") "\n${r.periods}" else ""
                 val trip = db.groupRange(r.grp)?.takeIf { it.first != it.second }
                     ?.let { "  (${Att.short(it.first)}~${Att.short(it.second)})" } ?: ""
-                val t = label("${s?.num ?: "?"}번 ${s?.name ?: "?"}  ${r.label}$memo$trip$per", 16f)
+                val docs = if (r.needsDoc) "\n서류: " + Att.docsOf(r).joinToString(", ") else ""
+                val t = label("${s?.num ?: "?"}번 ${s?.name ?: "?"}  ${r.label}$memo$trip$per$docs", 16f)
                 val row = hrow(weighted(t)).apply { setPadding(0, dp(6), 0, dp(6)) }
-                if (r.needsDoc) {
-                    row.addView(CheckBox(this).apply {
-                        text = "서류 제출"
-                        isChecked = r.docSubmitted
-                        setOnCheckedChangeListener { _, checked -> db.setDocSubmitted(r.id, checked) }
-                    })
+                if (r.needsDoc && s != null) {
+                    row.addView(btn("증빙서류") { docsDialog(r, s) })
                 }
                 val del = {
                     val range = db.groupRange(r.grp)
@@ -341,6 +343,153 @@ class MainActivity : Activity() {
             { _, y, m, d -> date = LocalDate.of(y, m + 1, d); render() },
             date.year, date.monthValue - 1, date.dayOfMonth
         ).show()
+    }
+
+    // ---------- 증빙서류 · 학부모 문자 ----------
+
+    /** 증빙서류 입력 팝업: 출결신고서는 자동, 자주 쓰는 서류는 체크, 그 외는 직접 입력(쉼표 구분) */
+    private fun docsDialog(r: Record, s: Student) {
+        val presets = Prefs.docPresets(this).filter { it != Att.REQUIRED_DOC }
+        val current = Prefs.splitDocs(r.docs).filter { it != Att.REQUIRED_DOC }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        box.addView(CheckBox(this).apply {
+            text = "${Att.REQUIRED_DOC} (자동)"
+            textSize = 16f
+            isChecked = true
+            isEnabled = false
+        })
+        val checks = presets.map { d ->
+            CheckBox(this).apply {
+                text = d
+                textSize = 16f
+                isChecked = d in current
+            }
+        }
+        checks.forEach { box.addView(it) }
+        val extra = EditText(this).apply {
+            hint = "그 외 서류 (여러 개는 , 로 구분)"
+            setText(current.filter { it !in presets }.joinToString(", "))
+        }
+        box.addView(extra)
+
+        val contact = db.parentContact(s.id)
+        box.addView(
+            label(
+                "학부모 연락처: " + (contact?.let { "${it.first} (${it.second})" } ?: "없음 — 문자 보낼 때 고릅니다"),
+                13f, color = "#666666"
+            ).apply { setPadding(0, dp(10), 0, 0) }
+        )
+        if (contact != null) {
+            box.addView(btn("연락처 바꾸기") { pickContact(s.id, null) })
+        }
+
+        fun collect(): String =
+            (checks.filter { it.isChecked }.map { it.text.toString() } + Prefs.splitDocs(extra.text.toString()))
+                .distinct().joinToString(", ")
+
+        AlertDialog.Builder(this)
+            .setTitle("${s.num}번 ${s.name} ${r.label} 증빙서류")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("저장") { _, _ -> db.setDocs(r.id, collect()); render() }
+            .setNeutralButton("저장 후 학부모 문자") { _, _ ->
+                db.setDocs(r.id, collect())
+                render()
+                val saved = db.records(r.date).firstOrNull { it.id == r.id } ?: r
+                sendParentSms(saved, s)
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    private fun smsMessage(r: Record, s: Student): String {
+        fun kdate(d: String): String {
+            val x = LocalDate.parse(d)
+            return "${x.monthValue}월 ${x.dayOfMonth}일(${x.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.KOREAN)})"
+        }
+        val range = db.groupRange(r.grp)
+        val date = if (range != null && range.first != range.second) "${kdate(range.first)}~${kdate(range.second)}" else kdate(r.date)
+        val periods = if (r.category != "결석" && r.periods.isNotBlank()) r.periods else ""
+        return Prefs.smsTemplate(this)
+            .replace("{학교}", Prefs.schoolName(this))
+            .replace("{학년}", Prefs.grade(this))
+            .replace("{반}", Prefs.classNo(this))
+            .replace("{담임}", Prefs.teacherName(this))
+            .replace("{학생}", s.name)
+            .replace("{날짜}", date)
+            .replace("{출결}", r.label)
+            .replace("{교시}", periods)
+            .replace("{사유}", r.memo)
+            .replace("{서류}", Att.docsOf(r).joinToString(", "))
+            .replace("{기한}", Prefs.docDeadline(this))
+    }
+
+    /** 문자 앱을 번호·내용이 채워진 상태로 연다 (전송은 선생님이 직접). 연락처가 없으면 먼저 고른다. */
+    private fun sendParentSms(r: Record, s: Student) {
+        val contact = db.parentContact(s.id)
+        if (contact == null) {
+            Toast.makeText(this, "${s.name} 학생의 학부모 연락처를 고르세요", Toast.LENGTH_SHORT).show()
+            pickContact(s.id, r.id)
+            return
+        }
+        val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(contact.second)))
+            .putExtra("sms_body", smsMessage(r, s))
+        try {
+            startActivity(i)
+        } catch (e: Exception) {
+            Toast.makeText(this, "문자 앱을 열 수 없습니다", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // 연락처 고르기: 권한 없이 사용자가 고른 연락처 한 개만 받음
+    private var pickSid: Long = -1
+    private var pickThenSmsRecord: Long = -1
+
+    private fun pickContact(sid: Long, thenSmsRecordId: Long?) {
+        pickSid = sid
+        pickThenSmsRecord = thenSmsRecordId ?: -1
+        try {
+            startActivityForResult(
+                Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), REQ_CONTACT
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "연락처 앱을 열 수 없습니다", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Activity API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_CONTACT || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val cols = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        val picked = try {
+            contentResolver.query(uri, cols, null, null, null)?.use { c ->
+                if (c.moveToFirst()) (c.getString(0) ?: "") to (c.getString(1) ?: "") else null
+            }
+        } catch (e: Exception) {
+            null
+        }
+        if (picked == null || picked.second.isBlank() || pickSid < 0) {
+            Toast.makeText(this, "연락처 번호를 읽지 못했습니다", Toast.LENGTH_LONG).show()
+            return
+        }
+        db.setParentContact(pickSid, picked.first, picked.second)
+        Toast.makeText(this, "학부모 연락처 저장: ${picked.first}", Toast.LENGTH_SHORT).show()
+        val sid = pickSid
+        val recId = pickThenSmsRecord
+        pickSid = -1
+        pickThenSmsRecord = -1
+        if (recId >= 0) {
+            val st = db.studentMap()[sid] ?: return
+            val rec = db.recordById(recId) ?: return
+            sendParentSms(rec, st)
+        }
     }
 
     /** 길게 누르기/사유: 기록이 없으면 새로 입력, 1건이면 수정, 여러 건이면 고르기 */

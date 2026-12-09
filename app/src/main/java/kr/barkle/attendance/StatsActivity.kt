@@ -146,12 +146,13 @@ class StatsActivity : Activity() {
             }
         }
 
-        val unsubmitted = recs.filter { it.needsDoc && !it.docSubmitted }
-        root.addView(section("서류 미제출 (${unsubmitted.size}건)"))
-        if (unsubmitted.isEmpty()) root.addView(label("없음", 14f, color = "#666666"))
-        for (r in unsubmitted) {
+        val docRecs = recs.filter { it.needsDoc }
+        root.addView(section("증빙서류 대상 (${docRecs.size}건)"))
+        if (docRecs.isEmpty()) root.addView(label("없음", 14f, color = "#666666"))
+        for (r in docRecs) {
             val s = smap[r.studentId]
-            root.addView(label("${Att.short(r.date)}  ${s?.num ?: "?"}번 ${s?.name ?: "?"}  ${r.label}", 15f))
+            root.addView(label("${Att.short(r.date)}  ${s?.num ?: "?"}번 ${s?.name ?: "?"}  ${r.label}", 15f).apply { setPadding(0, dp(4), 0, 0) })
+            root.addView(label("서류: " + Att.docsOf(r).joinToString(", "), 13f, color = "#555555"))
         }
     }
 
