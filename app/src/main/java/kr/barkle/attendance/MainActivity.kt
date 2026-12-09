@@ -412,6 +412,7 @@ class MainActivity : Activity() {
         val range = db.groupRange(r.grp)
         val date = if (range != null && range.first != range.second) "${kdate(range.first)}~${kdate(range.second)}" else kdate(r.date)
         val periods = if (r.category != "결석" && r.periods.isNotBlank()) r.periods else ""
+        val days = Prefs.docDeadline(this).toIntOrNull() ?: 3
         return Prefs.smsTemplate(this)
             .replace("{학교}", Prefs.schoolName(this))
             .replace("{학년}", Prefs.grade(this))
@@ -423,7 +424,8 @@ class MainActivity : Activity() {
             .replace("{교시}", periods)
             .replace("{사유}", r.memo)
             .replace("{서류}", Att.docsOf(r).joinToString(", "))
-            .replace("{기한}", Prefs.docDeadline(this))
+            .replace("{기한일수}", days.toString())
+            .replace("{기한}", kdate(SchoolCalendar.addSchoolDays(this, LocalDate.now(), days).toString()))
     }
 
     /** 문자 앱을 번호·내용이 채워진 상태로 연다 (전송은 선생님이 직접). 연락처가 없으면 먼저 고른다. */

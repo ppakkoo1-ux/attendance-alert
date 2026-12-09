@@ -86,11 +86,12 @@ class SettingsActivity : Activity() {
         root.addView(presets)
         val teacher = field("담임 이름 (문자에 {담임}으로 들어감)", Prefs.teacherName(this))
         root.addView(teacher)
-        val deadline = field("제출 기한 (일, 문자에 {기한}으로 들어감)", Prefs.docDeadline(this), true)
+        root.addView(label("제출 기한: 문자 보내는 날 다음 날부터 등교일만 셉니다(주말·휴일 제외). {기한일수}에는 일수, {기한}에는 그 날짜가 들어갑니다.", 13f, color = "#666666"))
+        val deadline = field("제출 기한 (등교일 수)", Prefs.docDeadline(this), true)
         root.addView(deadline)
         root.addView(
             label(
-                "문자 문구 틀. 바꿔 넣는 칸: {학교} {학년} {반} {담임} {학생} {날짜} {출결} {교시} {사유} {서류} {기한}",
+                "문자 문구 틀. 바꿔 넣는 칸: {학교} {학년} {반} {담임} {학생} {날짜} {출결} {교시} {사유} {서류} {기한일수} {기한}",
                 13f, color = "#666666"
             )
         )

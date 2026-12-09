@@ -166,10 +166,10 @@ object Prefs {
     // ---------- 증빙서류·학부모 문자 ----------
     const val DEFAULT_DOC_PRESETS = "병원서류, 체험학습결과보고서"
     const val DEFAULT_SMS_TEMPLATE =
-        "안녕하세요, {학교} {학년}학년 {반}반 담임 {담임}입니다. " +
-            "{학생} 학생이 {날짜} {출결} 처리되어 아래 서류 제출이 필요합니다.\n" +
-            "제출 서류: {서류}\n" +
-            "{기한}일 이내에 학생 편으로 보내주시기 바랍니다. 감사합니다."
+        "안녕하세요, {학생} 학생 담임 {담임}입니다. " +
+            "{학생} 학생의 {날짜} {출결} 처리를 위하여 관련 증빙서류 제출이 필요합니다. " +
+            "{기한일수}일 이내({기한}까지)에 다음 서류를 학생 편으로 보내주시기 바랍니다. 감사합니다.\n\n" +
+            "제출서류: {서류}"
 
     fun docPresetsText(c: Context): String = sp(c).getString("doc_presets", DEFAULT_DOC_PRESETS) ?: DEFAULT_DOC_PRESETS
     fun docPresets(c: Context): List<String> = splitDocs(docPresetsText(c))
@@ -220,6 +220,19 @@ object SchoolCalendar {
             }
         }
         return out
+    }
+
+    /** from 다음 날부터 등교일만 n일 센 날 (주말·휴일 제외) */
+    fun addSchoolDays(c: Context, from: LocalDate, n: Int): LocalDate {
+        var d = from
+        var left = n.coerceAtLeast(1)
+        var guard = 0
+        while (left > 0 && guard < 400) {
+            d = d.plusDays(1)
+            if (isSchoolDay(c, d)) left--
+            guard++
+        }
+        return d
     }
 
     fun isSchoolDay(c: Context, d: LocalDate): Boolean {
