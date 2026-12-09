@@ -491,8 +491,9 @@ class MainActivity : Activity() {
         quickBox.addView(hrow(label("빠른 선택  ", 14f, true), *quick.toTypedArray()))
 
         // 체험학습 기간 (새로 입력하는 결석일 때만)
-        var rangeStart = LocalDate.parse(ds)
-        var rangeEnd = rangeStart
+        val editRange = edit?.let { db.groupRange(it.grp) }
+        var rangeStart = editRange?.let { LocalDate.parse(it.first) } ?: LocalDate.parse(ds)
+        var rangeEnd = editRange?.let { LocalDate.parse(it.second) } ?: rangeStart
         val rangeBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(rangeBox)
         val startBtn = btn("") {}
@@ -519,7 +520,7 @@ class MainActivity : Activity() {
         rangeBox.addView(hrow(label("체험학습 기간  ", 14f, true), weighted(startBtn), label(" ~ "), weighted(endBtn)))
         rangeBox.addView(label("기간 안의 등교일마다 결석이 자동으로 입력됩니다 (주말·휴일 제외)", 12f, color = "#666666"))
 
-        fun isTripRange() = edit == null &&
+        fun isTripRange() =
             catGroup.checkedRadioButtonId == 100 + Att.CATEGORIES.indexOf("결석") &&
             reasonGroup.checkedRadioButtonId == 200 + Att.REASONS.indexOf("인정") &&
             quick.firstOrNull()?.isChecked == true
@@ -588,6 +589,10 @@ class MainActivity : Activity() {
                     if (days.isEmpty()) {
                         Toast.makeText(this, "기간 안에 등교일이 없습니다", Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
+                    }
+                    // 수정 중인 기록(또는 그 기간 묶음)은 지우고 기간 전체로 다시 입력
+                    if (edit != null) {
+                        if (edit.grp.isNotEmpty()) db.deleteGroup(edit.grp) else db.deleteRecord(edit.id)
                     }
                     val grp = "trip-${System.currentTimeMillis()}"
                     val memoText = memo.text.toString().trim()
