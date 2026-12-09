@@ -164,7 +164,7 @@ class MainActivity : Activity() {
         root.addView(section("조회 — 없는 학생을 누르세요"))
         root.addView(
             label(
-                "한 번 누르면 빨강(아직 안 옴). 다시 누르면 '등교 확인'(카드에 '조회지각'이 남음) 또는 '조회지각 표시 취소'를 고릅니다. " +
+                "한 번 누르면 빨강(아직 안 옴). 다시 누르면 '조회지각 표시'(등교 확인, 색은 원래대로) 또는 '조회지각 삭제'를 고릅니다. " +
                     "길게 누르면 결석·지각·조퇴·결과 입력.",
                 12f, color = "#666666"
             )
@@ -228,8 +228,8 @@ class MainActivity : Activity() {
                         !d.arrived -> AlertDialog.Builder(this@MainActivity)
                             .setTitle("${s.num}번 ${s.name}")
                             // 등교 확인: 색은 원래대로, 조회지각 표시는 남김
-                            .setPositiveButton("등교 확인") { _, _ -> db.setArrived(ds, s.id, true); render() }
-                            .setNeutralButton("조회지각 표시 취소") { _, _ -> db.setMissing(ds, s.id, false); render() }
+                            .setPositiveButton("조회지각 표시") { _, _ -> db.setArrived(ds, s.id, true); render() }
+                            .setNeutralButton("조회지각 삭제") { _, _ -> db.setMissing(ds, s.id, false); render() }
                             .setNegativeButton("닫기", null)
                             .show()
                         else -> AlertDialog.Builder(this@MainActivity)
