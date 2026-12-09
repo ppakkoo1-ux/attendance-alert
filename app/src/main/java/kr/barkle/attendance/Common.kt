@@ -20,6 +20,9 @@ object Att {
     val CATEGORIES = listOf("결석", "지각", "조퇴", "결과")
     val REASONS = listOf("인정", "질병", "미인정", "기타")
 
+    /** 인정 사유 빠른 선택 (첫 번째 = 체험학습: 기간 입력 가능) */
+    val QUICK_REASONS = listOf("체험학습", "생리통")
+
     /** 나이스 표기: 인정 → 출석인정결석, 질병결석, 미인정지각 … */
     fun label(category: String, reason: String) =
         (if (reason == "인정") "출석인정" else reason) + category
@@ -32,6 +35,22 @@ object Att {
         HOMEROOM -> "조회"
         END -> "종례"
         else -> "${p}교시"
+    }
+
+    /** 카드용 줄임말: 질병결, 인정조 3-6, 미인정지 1, 질병과 4 … */
+    fun shortLabel(r: Record): String {
+        val c = when (r.category) {
+            "결석" -> "결"; "지각" -> "지"; "조퇴" -> "조"; "결과" -> "과"; else -> r.category
+        }
+        val base = r.reason + c
+        if (r.category == "결석") return base
+        val nums = parsePeriods(r.periods).filter { it in 1 until END }
+        val range = when {
+            nums.isEmpty() -> if (r.periods.contains("조회")) "조회" else ""
+            nums.first() == nums.last() -> "${nums.first()}"
+            else -> "${nums.first()}-${nums.last()}"
+        }
+        return if (range.isEmpty()) base else "$base $range"
     }
 
     /** 결시교시 문자열 → 교시 번호 목록 (조회 0, 종례 99) */

@@ -21,12 +21,13 @@ data class Record(
     val docSubmitted: Boolean,
     val docAlerted: Boolean,
     val periods: String,
+    val grp: String,
 ) {
     val label get() = Att.label(category, reason)
     val needsDoc get() = Att.needsDoc(category, reason)
 }
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.db", null, 2) {
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.db", null, 3) {
 
     companion object {
         @Volatile
@@ -49,13 +50,14 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.d
             "CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, " +
                 "student_id INTEGER NOT NULL, category TEXT NOT NULL, reason TEXT NOT NULL, " +
                 "memo TEXT NOT NULL DEFAULT '', doc_submitted INTEGER NOT NULL DEFAULT 0, " +
-                "doc_alerted INTEGER NOT NULL DEFAULT 0, periods TEXT NOT NULL DEFAULT '')"
+                "doc_alerted INTEGER NOT NULL DEFAULT 0, periods TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '')"
         )
         db.execSQL("CREATE INDEX idx_records_date ON records(date)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE records ADD COLUMN periods TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 3) db.execSQL("ALTER TABLE records ADD COLUMN grp TEXT NOT NULL DEFAULT ''")
     }
 
     private fun cv(vararg pairs: Pair<String, Any?>) = ContentValues().apply {
@@ -154,13 +156,13 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.d
 
     private fun readRecords(where: String, args: Array<String>): List<Record> =
         readableDatabase.rawQuery(
-            "SELECT id, date, student_id, category, reason, memo, doc_submitted, doc_alerted, periods " +
+            "SELECT id, date, student_id, category, reason, memo, doc_submitted, doc_alerted, periods, grp " +
                 "FROM records WHERE $where ORDER BY date, id",
             args
         ).collect {
             Record(
                 it.getLong(0), it.getString(1), it.getLong(2), it.getString(3), it.getString(4),
-                it.getString(5), it.getInt(6) == 1, it.getInt(7) == 1, it.getString(8)
+                it.getString(5), it.getInt(6) == 1, it.getInt(7) == 1, it.getString(8), it.getString(9)
             )
         }
 
@@ -172,16 +174,32 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.d
     fun pendingDocAlerts(today: String) =
         readRecords("date<? AND doc_alerted=0 AND doc_submitted=0", arrayOf(today)).filter { it.needsDoc }
 
-    fun addRecord(date: String, sid: Long, category: String, reason: String, memo: String, periods: String) {
-        writableDatabase.insert(
+    fun addRecord(
+        date: String, sid: Long, category: String, reason: String, memo: String, periods: String,
+        grp: String = "", alerted: Boolean = false,
+    ): Long {
+        val id = writableDatabase.insert(
             "records", null,
             cv(
                 "date" to date, "student_id" to sid, "category" to category,
-                "reason" to reason, "memo" to memo, "periods" to periods
+                "reason" to reason, "memo" to memo, "periods" to periods,
+                "grp" to grp, "doc_alerted" to alerted
             )
         )
         // 지각은 등교한 것이므로 조회 미확인 상태를 출석으로 처리
         if (category == "지각") setArrived(date, sid, true)
+        return id
+    }
+
+    /** 체험학습처럼 여러 날 묶인 기록의 첫날~마지막날 */
+    fun groupRange(grp: String): Pair<String, String>? {
+        if (grp.isEmpty()) return null
+        return readableDatabase.rawQuery("SELECT MIN(date), MAX(date) FROM records WHERE grp=?", arrayOf(grp))
+            .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) to c.getString(1) else null }
+    }
+
+    fun deleteGroup(grp: String) {
+        if (grp.isNotEmpty()) writableDatabase.delete("records", "grp=?", arrayOf(grp))
     }
 
     fun updateRecord(id: Long, date: String, sid: Long, category: String, reason: String, memo: String, periods: String) {
@@ -193,8 +211,12 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "attendance.d
         if (category == "지각") setArrived(date, sid, true)
     }
 
+    /** 서류 제출 체크: 기간으로 묶인 기록이면 묶음 전체에 적용 */
     fun setDocSubmitted(id: Long, submitted: Boolean) {
-        writableDatabase.update("records", cv("doc_submitted" to submitted), "id=?", arrayOf(id.toString()))
+        writableDatabase.execSQL(
+            "UPDATE records SET doc_submitted=? WHERE id=? OR (grp<>'' AND grp=(SELECT grp FROM records WHERE id=?))",
+            arrayOf<Any>(if (submitted) 1 else 0, id, id)
+        )
     }
 
     fun markAlerted(ids: List<Long>) {

@@ -11,6 +11,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.graphics.Typeface
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -25,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import java.time.LocalDate
 import kotlin.math.abs
@@ -172,13 +175,32 @@ class MainActivity : Activity() {
                 r.isNotEmpty() -> "#E89B2C" to "#FFFFFF"
                 else -> "#EEEEEE" to "#222222"
             }
-            val b = Button(this).apply {
-                text = "${s.num}\n${s.name}"
-                isAllCaps = false
-                textSize = 14f
-                setTextColor(Color.parseColor(fg))
+            // 카드: 위에 번호·이름 한 줄(작게), 아래에 출결 줄임말 (예: 질병조 3-6)
+            val b = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
                 background = rounded(Color.parseColor(bg), dp(10).toFloat())
-                setPadding(dp(2), dp(4), dp(2), dp(4))
+                setPadding(dp(2), dp(5), dp(2), dp(4))
+                isClickable = true
+                isLongClickable = true
+                addView(TextView(this@MainActivity).apply {
+                    text = "${s.num} ${s.name}"
+                    textSize = 12f
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor(fg))
+                })
+                if (r.isNotEmpty()) {
+                    addView(TextView(this@MainActivity).apply {
+                        text = r.joinToString("\n") { Att.shortLabel(it) }
+                        textSize = 13f
+                        setTypeface(typeface, Typeface.BOLD)
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.parseColor(fg))
+                        setPadding(0, dp(5), 0, 0)
+                    })
+                }
                 setOnClickListener {
                     if (d?.missing == true) {
                         AlertDialog.Builder(this@MainActivity)
@@ -201,7 +223,7 @@ class MainActivity : Activity() {
                 GridLayout.spec(GridLayout.UNDEFINED, 1f)
             ).apply {
                 width = 0
-                height = dp(64)
+                height = maxOf(dp(64), dp(40) + dp(18) * r.size)
                 setMargins(dp(3), dp(3), dp(3), dp(3))
             }
             grid.addView(b, p)
@@ -247,11 +269,13 @@ class MainActivity : Activity() {
         if (recs.isEmpty()) {
             root.addView(label("없음", 14f, color = "#666666"))
         } else {
-            for (r in recs) {
+            for (r in recs.sortedWith(compareBy<Record>({ smap[it.studentId]?.num ?: 0 }, { it.id }))) {
                 val s = smap[r.studentId]
                 val memo = if (r.memo.isNotBlank()) "  ${r.memo}" else ""
                 val per = if (r.periods.isNotBlank() && r.category != "결석") "\n${r.periods}" else ""
-                val t = label("${s?.num ?: "?"}번 ${s?.name ?: "?"}  ${r.label}$memo$per", 16f)
+                val trip = db.groupRange(r.grp)?.takeIf { it.first != it.second }
+                    ?.let { "  (${Att.short(it.first)}~${Att.short(it.second)})" } ?: ""
+                val t = label("${s?.num ?: "?"}번 ${s?.name ?: "?"}  ${r.label}$memo$trip$per", 16f)
                 val row = hrow(weighted(t)).apply { setPadding(0, dp(6), 0, dp(6)) }
                 if (r.needsDoc) {
                     row.addView(CheckBox(this).apply {
@@ -261,11 +285,17 @@ class MainActivity : Activity() {
                     })
                 }
                 val del = {
-                    AlertDialog.Builder(this)
+                    val range = db.groupRange(r.grp)
+                    val b = AlertDialog.Builder(this)
                         .setMessage("${s?.name ?: ""} ${r.label} 기록을 삭제할까요?")
-                        .setPositiveButton("삭제") { _, _ -> db.deleteRecord(r.id); render() }
+                        .setPositiveButton(if (range != null) "이 날만 삭제" else "삭제") { _, _ -> db.deleteRecord(r.id); render() }
                         .setNegativeButton("취소", null)
-                        .show()
+                    if (range != null && range.first != range.second) {
+                        b.setNeutralButton("기간 전체 삭제 (${Att.short(range.first)}~${Att.short(range.second)})") { _, _ ->
+                            db.deleteGroup(r.grp); render()
+                        }
+                    }
+                    b.show()
                     true
                 }
                 row.setOnLongClickListener { del() }
@@ -421,6 +451,74 @@ class MainActivity : Activity() {
         }
         box.addView(memo)
 
+        // ---------- 인정 사유 빠른 선택 (체험학습, 생리통) ----------
+        val quickBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(quickBox)
+        val quick = Att.QUICK_REASONS.map { q ->
+            CheckBox(this).apply {
+                text = q
+                textSize = 16f
+                isChecked = edit?.memo?.startsWith(q) == true
+            }
+        }
+        quickBox.addView(hrow(label("빠른 선택  ", 14f, true), *quick.toTypedArray()))
+
+        // 체험학습 기간 (새로 입력하는 결석일 때만)
+        var rangeStart = LocalDate.parse(ds)
+        var rangeEnd = rangeStart
+        val rangeBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(rangeBox)
+        val startBtn = btn("") {}
+        val endBtn = btn("") {}
+        fun showRange() {
+            startBtn.text = Att.short(rangeStart.toString())
+            endBtn.text = Att.short(rangeEnd.toString())
+        }
+        startBtn.setOnClickListener {
+            DatePickerDialog(this, { _, y, m, d ->
+                rangeStart = LocalDate.of(y, m + 1, d)
+                if (rangeEnd.isBefore(rangeStart)) rangeEnd = rangeStart
+                showRange()
+            }, rangeStart.year, rangeStart.monthValue - 1, rangeStart.dayOfMonth).show()
+        }
+        endBtn.setOnClickListener {
+            DatePickerDialog(this, { _, y, m, d ->
+                rangeEnd = LocalDate.of(y, m + 1, d)
+                if (rangeEnd.isBefore(rangeStart)) rangeStart = rangeEnd
+                showRange()
+            }, rangeEnd.year, rangeEnd.monthValue - 1, rangeEnd.dayOfMonth).show()
+        }
+        showRange()
+        rangeBox.addView(hrow(label("체험학습 기간  ", 14f, true), weighted(startBtn), label(" ~ "), weighted(endBtn)))
+        rangeBox.addView(label("기간 안의 등교일마다 결석이 자동으로 입력됩니다 (주말·휴일 제외)", 12f, color = "#666666"))
+
+        fun isTripRange() = edit == null &&
+            catGroup.checkedRadioButtonId == 100 + Att.CATEGORIES.indexOf("결석") &&
+            reasonGroup.checkedRadioButtonId == 200 + Att.REASONS.indexOf("인정") &&
+            quick.firstOrNull()?.isChecked == true
+
+        fun updateExtras() {
+            val inj = reasonGroup.checkedRadioButtonId == 200 + Att.REASONS.indexOf("인정")
+            quickBox.visibility = if (inj) View.VISIBLE else View.GONE
+            rangeBox.visibility = if (isTripRange()) View.VISIBLE else View.GONE
+        }
+        quick.forEachIndexed { i, cb ->
+            cb.setOnCheckedChangeListener { _, checked ->
+                val q = Att.QUICK_REASONS[i]
+                if (checked) {
+                    quick.forEachIndexed { j, other -> if (j != i && other.isChecked) other.isChecked = false }
+                    memo.setText(q)
+                    memo.setSelection(memo.text.length)
+                } else if (memo.text.toString().startsWith(q)) {
+                    memo.setText("")
+                }
+                updateExtras()
+            }
+        }
+        reasonGroup.setOnCheckedChangeListener { _, _ -> updateExtras() }
+        catGroup.setOnCheckedChangeListener { _, _ -> rebuild(); updateExtras() }
+        updateExtras()
+
         val builder = AlertDialog.Builder(this)
             .setTitle("${s.num}번 ${s.name} 출결 ${if (edit != null) "수정" else "입력"}")
             .setView(ScrollView(this).apply { addView(box) })
@@ -454,7 +552,31 @@ class MainActivity : Activity() {
                     }
                 }
                 val periodsText = Att.periodsText(cat, n, from, to)
-                if (edit != null) {
+                if (isTripRange() && rangeEnd.isAfter(rangeStart)) {
+                    // 체험학습 기간: 등교일마다 출석인정결석 입력, 서류 안내는 마지막 날 다음 등교일에 한 번
+                    val days = generateSequence(rangeStart) { it.plusDays(1) }
+                        .takeWhile { !it.isAfter(rangeEnd) }
+                        .filter { SchoolCalendar.isSchoolDay(this, it) }
+                        .toList()
+                    if (days.isEmpty()) {
+                        Toast.makeText(this, "기간 안에 등교일이 없습니다", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    val grp = "trip-${System.currentTimeMillis()}"
+                    val memoText = memo.text.toString().trim()
+                    var added = 0
+                    for ((i, day) in days.withIndex()) {
+                        val dayStr = day.toString()
+                        if (db.records(dayStr).any { it.studentId == s.id && it.category == "결석" }) continue
+                        db.addRecord(
+                            dayStr, s.id, "결석", "인정", memoText,
+                            Att.periodsText("결석", Prefs.periodsOn(this, day), 0, 0),
+                            grp, alerted = i < days.size - 1
+                        )
+                        added++
+                    }
+                    Toast.makeText(this, "${days.first().monthValue}/${days.first().dayOfMonth}~${days.last().monthValue}/${days.last().dayOfMonth} 등교일 ${added}일 입력", Toast.LENGTH_SHORT).show()
+                } else if (edit != null) {
                     db.updateRecord(edit.id, ds, s.id, cat, Att.REASONS[ri], memo.text.toString().trim(), periodsText)
                 } else {
                     db.addRecord(ds, s.id, cat, Att.REASONS[ri], memo.text.toString().trim(), periodsText)

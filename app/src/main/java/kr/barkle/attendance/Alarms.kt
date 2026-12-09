@@ -120,7 +120,9 @@ object Notifier {
         val smap = db.studentMap()
         val lines = recs.joinToString("\n") { r ->
             val s = smap[r.studentId]
-            "${Att.short(r.date)} ${s?.num ?: "?"}번 ${s?.name ?: "?"} ${r.label}"
+            val when_ = db.groupRange(r.grp)?.let { (a, b) -> "${Att.short(a)}~${Att.short(b)}" } ?: Att.short(r.date)
+            val memo = if (r.memo.isNotBlank()) " ${r.memo}" else ""
+            "$when_ ${s?.num ?: "?"}번 ${s?.name ?: "?"} ${r.label}$memo"
         }
         post(
             c, 2000, CH_DOC,
