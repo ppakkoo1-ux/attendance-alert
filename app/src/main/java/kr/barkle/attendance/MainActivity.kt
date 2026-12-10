@@ -413,9 +413,12 @@ class MainActivity : Activity() {
         val range = db.groupRange(r.grp)
         val date = if (range != null && range.first != range.second) "${kdate(range.first)}~${kdate(range.second)}" else kdate(r.date)
         val periods = if (r.category != "결석" && r.periods.isNotBlank()) r.periods else ""
-        // 체험학습결과보고서는 7일, 그 외는 설정한 기한 (둘 다 등교일 기준)
-        val days = if (Att.requiredDocOf(r) == Att.TRIP_DOC) Prefs.tripDeadline(this).toIntOrNull() ?: 7
+        // 체험학습결과보고서: 주말 포함 달력 기준 일수 / 그 외: 등교일 기준 일수 (주말·휴일 제외)
+        val trip = Att.requiredDocOf(r) == Att.TRIP_DOC
+        val days = if (trip) Prefs.tripDeadline(this).toIntOrNull() ?: 7
         else Prefs.docDeadline(this).toIntOrNull() ?: 3
+        val due = if (trip) LocalDate.now().plusDays(days.toLong())
+        else SchoolCalendar.addSchoolDays(this, LocalDate.now(), days)
         return Prefs.smsTemplate(this)
             .replace("{학교}", Prefs.schoolName(this))
             .replace("{학년}", Prefs.grade(this))
@@ -428,7 +431,7 @@ class MainActivity : Activity() {
             .replace("{사유}", r.memo)
             .replace("{서류}", Att.docsOf(r).joinToString(", "))
             .replace("{기한일수}", days.toString())
-            .replace("{기한}", kdate(SchoolCalendar.addSchoolDays(this, LocalDate.now(), days).toString()))
+            .replace("{기한}", kdate(due.toString()))
     }
 
     /** 문자 앱을 번호·내용이 채워진 상태로 연다 (전송은 선생님이 직접). 연락처가 없으면 먼저 고른다. */

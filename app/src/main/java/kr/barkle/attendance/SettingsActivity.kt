@@ -86,10 +86,10 @@ class SettingsActivity : Activity() {
         root.addView(presets)
         val teacher = field("담임 이름 (문자에 {담임}으로 들어감)", Prefs.teacherName(this))
         root.addView(teacher)
-        root.addView(label("제출 기한: 문자 보내는 날 다음 날부터 등교일만 셉니다(주말·휴일 제외). {기한일수}에는 일수, {기한}에는 그 날짜가 들어갑니다.", 13f, color = "#666666"))
+        root.addView(label("제출 기한: 일반 서류는 문자 보내는 날 다음 날부터 등교일만 셉니다(주말·휴일 제외). 체험학습결과보고서는 주말 포함으로 셉니다. {기한일수}에는 일수, {기한}에는 그 날짜가 들어갑니다.", 13f, color = "#666666"))
         val deadline = field("제출 기한 (등교일 수)", Prefs.docDeadline(this), true)
         root.addView(hrow(label("일반  ", 14f), weighted(deadline)))
-        val tripDeadline = field("체험학습결과보고서 제출 기한 (등교일 수)", Prefs.tripDeadline(this), true)
+        val tripDeadline = field("체험학습결과보고서 제출 기한 (주말 포함 일수)", Prefs.tripDeadline(this), true)
         root.addView(hrow(label("체험학습  ", 14f), weighted(tripDeadline)))
         root.addView(
             label(
