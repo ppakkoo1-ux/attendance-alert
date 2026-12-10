@@ -88,7 +88,9 @@ class SettingsActivity : Activity() {
         root.addView(teacher)
         root.addView(label("제출 기한: 문자 보내는 날 다음 날부터 등교일만 셉니다(주말·휴일 제외). {기한일수}에는 일수, {기한}에는 그 날짜가 들어갑니다.", 13f, color = "#666666"))
         val deadline = field("제출 기한 (등교일 수)", Prefs.docDeadline(this), true)
-        root.addView(deadline)
+        root.addView(hrow(label("일반  ", 14f), weighted(deadline)))
+        val tripDeadline = field("체험학습결과보고서 제출 기한 (등교일 수)", Prefs.tripDeadline(this), true)
+        root.addView(hrow(label("체험학습  ", 14f), weighted(tripDeadline)))
         root.addView(
             label(
                 "문자 문구 틀. 바꿔 넣는 칸: {학교} {학년} {반} {담임} {학생} {날짜} {출결} {교시} {사유} {서류} {기한일수} {기한}",
@@ -126,6 +128,7 @@ class SettingsActivity : Activity() {
                         template.text.toString().ifBlank { Prefs.DEFAULT_SMS_TEMPLATE },
                         Prefs.splitDocs(presets.text.toString()).joinToString(", ")
                     )
+                    Prefs.setTripDeadline(this, tripDeadline.text.toString().trim().ifEmpty { "7" })
                     Alarms.scheduleAll(this)
                     toast("저장했습니다 (학생 ${parsed.size}명)")
                     finish()

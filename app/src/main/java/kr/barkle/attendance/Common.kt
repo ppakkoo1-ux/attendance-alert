@@ -185,6 +185,11 @@ object Prefs {
     fun docPresets(c: Context): List<String> = splitDocs(docPresetsText(c))
     fun teacherName(c: Context): String = sp(c).getString("teacher_name", "") ?: ""
     fun docDeadline(c: Context): String = sp(c).getString("doc_deadline", "3") ?: "3"
+    fun tripDeadline(c: Context): String = sp(c).getString("trip_deadline", "7") ?: "7"
+
+    fun setTripDeadline(c: Context, days: String) {
+        sp(c).edit().putString("trip_deadline", days).apply()
+    }
     fun smsTemplate(c: Context): String = sp(c).getString("sms_template", DEFAULT_SMS_TEMPLATE) ?: DEFAULT_SMS_TEMPLATE
 
     fun saveSms(c: Context, teacher: String, deadline: String, template: String, presets: String) {

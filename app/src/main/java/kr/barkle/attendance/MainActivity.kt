@@ -413,7 +413,9 @@ class MainActivity : Activity() {
         val range = db.groupRange(r.grp)
         val date = if (range != null && range.first != range.second) "${kdate(range.first)}~${kdate(range.second)}" else kdate(r.date)
         val periods = if (r.category != "결석" && r.periods.isNotBlank()) r.periods else ""
-        val days = Prefs.docDeadline(this).toIntOrNull() ?: 3
+        // 체험학습결과보고서는 7일, 그 외는 설정한 기한 (둘 다 등교일 기준)
+        val days = if (Att.requiredDocOf(r) == Att.TRIP_DOC) Prefs.tripDeadline(this).toIntOrNull() ?: 7
+        else Prefs.docDeadline(this).toIntOrNull() ?: 3
         return Prefs.smsTemplate(this)
             .replace("{학교}", Prefs.schoolName(this))
             .replace("{학년}", Prefs.grade(this))
