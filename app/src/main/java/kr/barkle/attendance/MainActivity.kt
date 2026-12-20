@@ -149,7 +149,6 @@ class MainActivity : Activity() {
                 weighted(btn("설정") { startActivity(Intent(this, SettingsActivity::class.java)) }),
             )
         )
-        root.addView(btn("e알리미 상벌점 부여") { openEalimi() })
         if (!SchoolCalendar.isSchoolDay(this, date)) {
             root.addView(label("※ 등교일이 아닌 날입니다 (주말·휴일)", 13f, color = "#B00020"))
         }
@@ -170,7 +169,7 @@ class MainActivity : Activity() {
         root.addView(section("조회 — 없는 학생을 누르세요"))
         root.addView(
             label(
-                "한 번 누르면 빨강(아직 안 옴). 다시 누르면 '조회지각 표시'(등교 확인, 색은 원래대로) 또는 '조회지각 삭제'를 고릅니다. " +
+                "한 번 누르면 빨강(아직 안 옴). 다시 누르면 '조회지각 표시'(등교 확인) 또는 '조회지각 삭제'. 조회지각 카드를 누르면 벌점 부여. " +
                     "길게 누르면 결석·지각·조퇴·결과 입력.",
                 12f, color = "#666666"
             )
@@ -232,13 +231,13 @@ class MainActivity : Activity() {
                             db.setMissing(ds, s.id, true)
                             render()
                         }
-                        !d.arrived -> AlertDialog.Builder(this@MainActivity)
-                            .setTitle("${s.num}번 ${s.name}")
+                        !d.arrived -> choiceDialog(
+                            "${s.num}번 ${s.name}", null,
                             // 등교 확인: 색은 원래대로, 조회지각 표시는 남김
-                            .setPositiveButton("조회지각 표시") { _, _ -> db.setArrived(ds, s.id, true); render() }
-                            .setNeutralButton("조회지각 삭제") { _, _ -> db.setMissing(ds, s.id, false); render() }
-                            .setNegativeButton("닫기", null)
-                            .show()
+                            "조회지각 표시" to { db.setArrived(ds, s.id, true); render() },
+                            "조회지각 삭제" to { db.setMissing(ds, s.id, false); render() },
+                            "닫기" to {},
+                        )
                         else -> homeroomLateDialog(s, ds)
                     }
                 }
@@ -342,27 +341,33 @@ class MainActivity : Activity() {
         ).show()
     }
 
-    /** 조회지각 표시된 카드: 학년도 누적 횟수 안내 + 지우기 / 그대로 두기 / 벌점 부여 (위아래 배치) */
-    private fun homeroomLateDialog(s: Student, ds: String) {
-        val day = LocalDate.parse(ds)
-        val count = db.homeroomLates(Att.schoolYearStart(day).toString(), ds).count { it.second == s.id }
+    /** 위아래로 큰 버튼이 놓인 선택 창 */
+    private fun choiceDialog(title: String, message: String?, vararg options: Pair<String, () -> Unit>) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(8))
         }
-        box.addView(label("조회지각 횟수 ${count}번입니다.", 17f).apply { setPadding(0, 0, 0, dp(12)) })
-        val dlg = AlertDialog.Builder(this)
-            .setTitle("${s.num}번 ${s.name}")
-            .setView(box)
-            .create()
-        fun option(text: String, action: () -> Unit) = btn(text) {
-            dlg.dismiss()
-            action()
-        }.apply { textSize = 16f }
-        box.addView(option("조회지각 지우기") { db.setMissing(ds, s.id, false); render() }, LinearLayout.LayoutParams(MATCH, WRAP))
-        box.addView(option("그대로 두기") {}, LinearLayout.LayoutParams(MATCH, WRAP))
-        box.addView(option("벌점 부여") { openEalimi() }, LinearLayout.LayoutParams(MATCH, WRAP))
+        if (message != null) box.addView(label(message, 17f).apply { setPadding(0, 0, 0, dp(12)) })
+        val dlg = AlertDialog.Builder(this).setTitle(title).setView(box).create()
+        for ((text, action) in options) {
+            box.addView(btn(text) {
+                dlg.dismiss()
+                action()
+            }.apply { textSize = 16f }, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
         dlg.show()
+    }
+
+    /** 조회지각 표시된 카드: 학년도 누적 횟수 안내 + 지우기 / 그대로 두기 / 벌점 부여 */
+    private fun homeroomLateDialog(s: Student, ds: String) {
+        val day = LocalDate.parse(ds)
+        val count = db.homeroomLates(Att.schoolYearStart(day).toString(), ds).count { it.second == s.id }
+        choiceDialog(
+            "${s.num}번 ${s.name}", "조회지각 횟수 ${count}번입니다.",
+            "조회지각 지우기" to { db.setMissing(ds, s.id, false); render() },
+            "그대로 두기" to {},
+            "벌점 부여" to { openEalimi() },
+        )
     }
 
     /** e알리미 상벌점 부여 화면을 바로 연다 (설정에서 주소 변경 가능) */
@@ -588,22 +593,41 @@ class MainActivity : Activity() {
         if (savedNums.isNotEmpty()) n = maxOf(n, savedNums.max())
         var presetFrom: Int? = saved.firstOrNull()
         var presetTo: Int? = saved.lastOrNull()?.let { if (edit?.category == "결과" && it == saved.first()) -1 else it }
-        var fromSp: Spinner? = null
-        var toSp: Spinner? = null
+        // 교시 선택 상태 (숫자 버튼 줄로 고름)
+        var selFrom = 0
+        var selTo = 0
+        var pickingEnd = false
+        var lastCat: String? = null
+        var refresh: () -> Unit = {}
 
-        fun spinner(opts: List<Int>, sel: Int, name: (Int) -> String = { Att.periodName(it) }) = Spinner(this).apply {
+        fun spinner(opts: List<Int>, sel: Int, name: (Int) -> String) = Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@MainActivity, android.R.layout.simple_spinner_dropdown_item, opts.map(name)
             )
             setSelection(opts.indexOf(sel).coerceAtLeast(0))
-            tag = opts
         }
 
-        fun value(sp: Spinner?): Int {
-            if (sp == null) return 0
-            val opts = sp.tag as? List<*> ?: return 0
-            return opts[sp.selectedItemPosition] as Int
-        }
+        /** 조 1 2 3 … 종 버튼 한 줄. 선택된 교시는 초록 */
+        fun periodRow(opts: List<Int>, isOn: (Int) -> Boolean, onTap: (Int) -> Unit) =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(4), 0, dp(4))
+                for (p in opts) {
+                    val on = isOn(p)
+                    addView(TextView(this@MainActivity).apply {
+                        text = when (p) { Att.HOMEROOM -> "조"; Att.END -> "종"; else -> "$p" }
+                        textSize = 15f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.parseColor(if (on) "#FFFFFF" else "#222222"))
+                        background = rounded(
+                            Color.parseColor(if (on) "#2E7D5B" else "#F2F2F2"), dp(6).toFloat(),
+                            dp(1), Color.parseColor("#9E9E9E")
+                        )
+                        setPadding(0, dp(9), 0, dp(9))
+                        setOnClickListener { onTap(p); refresh() }
+                    }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+                }
+            }
 
         box.addView(label("교시", 14f, true).apply { setPadding(0, dp(10), 0, 0) })
         val nOpts = (4..9).toList()
@@ -614,32 +638,55 @@ class MainActivity : Activity() {
 
         fun rebuild() {
             periodBox.removeAllViews()
-            fromSp = null
-            toSp = null
-            when (Att.CATEGORIES.getOrNull(catGroup.checkedRadioButtonId - 100)) {
-                "결석" -> periodBox.addView(
-                    label("결시교시: " + Att.periodsText("결석", n, 0, 0), 13f, color = "#666666")
-                )
+            val cat = Att.CATEGORIES.getOrNull(catGroup.checkedRadioButtonId - 100)
+            if (cat != lastCat) {
+                // 출결 구분이 바뀌면 처음 선택값(수정 중이면 저장된 값)으로
+                when (cat) {
+                    "지각" -> selTo = presetTo ?: 1
+                    "조퇴" -> selFrom = presetFrom ?: minOf(5, n)
+                    "결과" -> {
+                        selFrom = presetFrom ?: 1
+                        selTo = presetTo?.takeIf { it >= 0 } ?: selFrom
+                    }
+                }
+                pickingEnd = false
+                lastCat = cat
+            }
+            // 교시 수가 줄었을 때 범위 안으로
+            selFrom = if (selFrom == Att.END) selFrom else selFrom.coerceIn(0, n)
+            selTo = selTo.coerceIn(0, n)
+            when (cat) {
                 "지각" -> {
-                    val sp = spinner(listOf(Att.HOMEROOM) + (1..n).toList(), presetTo ?: 1)
-                    toSp = sp
-                    periodBox.addView(hrow(label("몇 교시까지 빠졌나  ", 15f), weighted(sp)))
+                    periodBox.addView(label("몇 교시까지 빠졌나", 14f))
+                    periodBox.addView(periodRow(listOf(Att.HOMEROOM) + (1..n).toList(), { it <= selTo }) { selTo = it })
                 }
                 "조퇴" -> {
-                    val sp = spinner((1..n).toList() + Att.END, presetFrom ?: minOf(5, n))
-                    fromSp = sp
-                    periodBox.addView(hrow(label("몇 교시부터 조퇴  ", 15f), weighted(sp)))
+                    periodBox.addView(label("몇 교시부터 조퇴", 14f))
+                    periodBox.addView(
+                        periodRow((1..n).toList() + Att.END, { it == Att.END || (selFrom != Att.END && it >= selFrom) }) { selFrom = it }
+                    )
                 }
                 "결과" -> {
-                    val a = spinner((1..n).toList(), presetFrom ?: 1)
-                    val b = spinner(listOf(-1) + (1..n).toList(), presetTo ?: -1) { if (it < 0) "그 한 시간만" else Att.periodName(it) }
-                    fromSp = a
-                    toSp = b
-                    periodBox.addView(hrow(label("시작 교시  ", 15f), weighted(a)))
-                    periodBox.addView(hrow(label("끝 교시  ", 15f), weighted(b)))
+                    periodBox.addView(label("시작 교시를 누르고, 여러 시간이면 끝 교시를 한 번 더", 14f))
+                    periodBox.addView(periodRow((1..n).toList(), { it in selFrom..selTo }) { p ->
+                        if (pickingEnd && p >= selFrom) {
+                            selTo = p
+                            pickingEnd = false
+                        } else {
+                            selFrom = p
+                            selTo = p
+                            pickingEnd = true
+                        }
+                    })
                 }
             }
+            if (cat != null) {
+                periodBox.addView(
+                    label("결시교시: " + Att.periodsText(cat, n, selFrom, selTo), 13f, color = "#666666")
+                )
+            }
         }
+        refresh = { rebuild() }
         rebuild()
         presetFrom = null
         presetTo = null
@@ -754,15 +801,11 @@ class MainActivity : Activity() {
                 var from = 0
                 var to = 0
                 when (cat) {
-                    "지각" -> to = value(toSp)
-                    "조퇴" -> from = value(fromSp)
+                    "지각" -> to = selTo
+                    "조퇴" -> from = selFrom
                     "결과" -> {
-                        from = value(fromSp)
-                        to = value(toSp).let { if (it < 0) from else it }
-                        if (to < from) {
-                            Toast.makeText(this, "끝 교시가 시작 교시보다 앞입니다", Toast.LENGTH_SHORT).show()
-                            return@setOnClickListener
-                        }
+                        from = selFrom
+                        to = maxOf(selFrom, selTo)
                     }
                 }
                 val periodsText = Att.periodsText(cat, n, from, to)
