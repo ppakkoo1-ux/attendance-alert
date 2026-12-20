@@ -239,11 +239,7 @@ class MainActivity : Activity() {
                             .setNeutralButton("조회지각 삭제") { _, _ -> db.setMissing(ds, s.id, false); render() }
                             .setNegativeButton("닫기", null)
                             .show()
-                        else -> AlertDialog.Builder(this@MainActivity)
-                            .setMessage("${s.num}번 ${s.name} 학생의 '조회지각' 표시를 지울까요?")
-                            .setPositiveButton("지우기") { _, _ -> db.setMissing(ds, s.id, false); render() }
-                            .setNegativeButton("그대로 두기", null)
-                            .show()
+                        else -> homeroomLateDialog(s, ds)
                     }
                 }
                 setOnLongClickListener {
@@ -344,6 +340,29 @@ class MainActivity : Activity() {
             { _, y, m, d -> date = LocalDate.of(y, m + 1, d); render() },
             date.year, date.monthValue - 1, date.dayOfMonth
         ).show()
+    }
+
+    /** 조회지각 표시된 카드: 학년도 누적 횟수 안내 + 지우기 / 그대로 두기 / 벌점 부여 (위아래 배치) */
+    private fun homeroomLateDialog(s: Student, ds: String) {
+        val day = LocalDate.parse(ds)
+        val count = db.homeroomLates(Att.schoolYearStart(day).toString(), ds).count { it.second == s.id }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+        }
+        box.addView(label("조회지각 횟수 ${count}번입니다.", 17f).apply { setPadding(0, 0, 0, dp(12)) })
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("${s.num}번 ${s.name}")
+            .setView(box)
+            .create()
+        fun option(text: String, action: () -> Unit) = btn(text) {
+            dlg.dismiss()
+            action()
+        }.apply { textSize = 16f }
+        box.addView(option("조회지각 지우기") { db.setMissing(ds, s.id, false); render() }, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.addView(option("그대로 두기") {}, LinearLayout.LayoutParams(MATCH, WRAP))
+        box.addView(option("벌점 부여") { openEalimi() }, LinearLayout.LayoutParams(MATCH, WRAP))
+        dlg.show()
     }
 
     /** e알리미 상벌점 부여 화면을 바로 연다 (설정에서 주소 변경 가능) */
