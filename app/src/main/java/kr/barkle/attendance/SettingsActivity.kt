@@ -101,6 +101,12 @@ class SettingsActivity : Activity() {
         root.addView(template)
         root.addView(btn("문구 틀 처음대로") { template.setText(Prefs.DEFAULT_SMS_TEMPLATE) })
 
+        // e알리미
+        root.addView(section("e알리미 상벌점"))
+        root.addView(label("메인 화면의 'e알리미 상벌점 부여' 버튼이 여는 주소입니다.", 13f, color = "#666666"))
+        val ealimi = field("e알리미 상벌점 부여 화면 주소", Prefs.ealimiUrl(this))
+        root.addView(ealimi)
+
         root.addView(btn("저장") {
             val parsed = parseRoster(roster.text.toString())
             val times = checkTimes.text.toString().split(",", " ").mapNotNull { Att.parseTime(it) }
@@ -129,6 +135,7 @@ class SettingsActivity : Activity() {
                         Prefs.splitDocs(presets.text.toString()).joinToString(", ")
                     )
                     Prefs.setTripDeadline(this, tripDeadline.text.toString().trim().ifEmpty { "7" })
+                    Prefs.setEalimiUrl(this, ealimi.text.toString().trim())
                     Alarms.scheduleAll(this)
                     toast("저장했습니다 (학생 ${parsed.size}명)")
                     finish()

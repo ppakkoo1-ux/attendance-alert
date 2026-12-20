@@ -149,6 +149,7 @@ class MainActivity : Activity() {
                 weighted(btn("설정") { startActivity(Intent(this, SettingsActivity::class.java)) }),
             )
         )
+        root.addView(btn("e알리미 상벌점 부여") { openEalimi() })
         if (!SchoolCalendar.isSchoolDay(this, date)) {
             root.addView(label("※ 등교일이 아닌 날입니다 (주말·휴일)", 13f, color = "#B00020"))
         }
@@ -343,6 +344,15 @@ class MainActivity : Activity() {
             { _, y, m, d -> date = LocalDate.of(y, m + 1, d); render() },
             date.year, date.monthValue - 1, date.dayOfMonth
         ).show()
+    }
+
+    /** e알리미 상벌점 부여 화면을 바로 연다 (설정에서 주소 변경 가능) */
+    private fun openEalimi() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.ealimiUrl(this))))
+        } catch (e: Exception) {
+            Toast.makeText(this, "주소를 열 수 없습니다", Toast.LENGTH_LONG).show()
+        }
     }
 
     // ---------- 증빙서류 · 학부모 문자 ----------

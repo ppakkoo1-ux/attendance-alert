@@ -173,6 +173,14 @@ object Prefs {
             .apply()
     }
 
+    const val DEFAULT_EALIMI_URL = "https://www.ealimi.com/PenaltyV2/PointsWrite"
+    fun ealimiUrl(c: Context): String =
+        (sp(c).getString("ealimi_url", DEFAULT_EALIMI_URL) ?: DEFAULT_EALIMI_URL).ifBlank { DEFAULT_EALIMI_URL }
+
+    fun setEalimiUrl(c: Context, url: String) {
+        sp(c).edit().putString("ealimi_url", url).apply()
+    }
+
     // ---------- 증빙서류·학부모 문자 ----------
     const val DEFAULT_DOC_PRESETS = "병원서류, 체험학습결과보고서"
     const val DEFAULT_SMS_TEMPLATE =
