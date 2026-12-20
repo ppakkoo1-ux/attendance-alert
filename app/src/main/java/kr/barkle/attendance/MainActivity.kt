@@ -6,7 +6,9 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -341,6 +343,34 @@ class MainActivity : Activity() {
         ).show()
     }
 
+    /** 네모 버튼 모양 선택지 (라디오 동그라미 없이, 고르면 초록) */
+    private fun squareChoice(text: String, viewId: Int) = RadioButton(this).apply {
+        this.text = text
+        id = viewId
+        textSize = 16f
+        gravity = Gravity.CENTER
+        buttonDrawable = null
+        setPadding(0, dp(10), 0, dp(10))
+        background = StateListDrawable().apply {
+            addState(
+                intArrayOf(android.R.attr.state_checked),
+                rounded(Color.parseColor("#2E7D5B"), dp(6).toFloat(), dp(1), Color.parseColor("#9E9E9E"))
+            )
+            addState(
+                intArrayOf(),
+                rounded(Color.parseColor("#F2F2F2"), dp(6).toFloat(), dp(1), Color.parseColor("#9E9E9E"))
+            )
+        }
+        setTextColor(
+            ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Color.WHITE, Color.parseColor("#222222"))
+            )
+        )
+    }
+
+    private fun squareParams() = RadioGroup.LayoutParams(0, WRAP, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+
     /** 위아래로 큰 버튼이 놓인 선택 창 */
     private fun choiceDialog(title: String, message: String?, vararg options: Pair<String, () -> Unit>) {
         val box = LinearLayout(this).apply {
@@ -560,27 +590,28 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
         }
-        box.addView(label("출결", 14f, true))
-        val catGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        Att.CATEGORIES.forEachIndexed { i, c ->
-            catGroup.addView(RadioButton(this).apply { text = c; id = 100 + i; textSize = 16f })
-        }
-        catGroup.check(
-            if (edit != null) 100 + Att.CATEGORIES.indexOf(edit.category).coerceAtLeast(0)
-            else if (wasMissing) 100 else 102
-        )
-        box.addView(catGroup)
-
-        box.addView(label("종류", 14f, true).apply { setPadding(0, dp(10), 0, 0) })
+        // 종류(인정·질병…)를 위, 출결(결석·지각…)을 아래에: "질병결석"처럼 부르는 순서
+        box.addView(label("종류", 14f, true))
         val reasonGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         Att.REASONS.forEachIndexed { i, r ->
-            reasonGroup.addView(RadioButton(this).apply { text = r; id = 200 + i; textSize = 16f })
+            reasonGroup.addView(squareChoice(r, 200 + i), squareParams())
         }
         box.addView(reasonGroup)
         if (edit != null) {
             val ri = Att.REASONS.indexOf(edit.reason)
             if (ri >= 0) reasonGroup.check(200 + ri)
         }
+
+        box.addView(label("출결", 14f, true).apply { setPadding(0, dp(10), 0, 0) })
+        val catGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        Att.CATEGORIES.forEachIndexed { i, c ->
+            catGroup.addView(squareChoice(c, 100 + i), squareParams())
+        }
+        catGroup.check(
+            if (edit != null) 100 + Att.CATEGORIES.indexOf(edit.category).coerceAtLeast(0)
+            else if (wasMissing) 100 else 102
+        )
+        box.addView(catGroup)
 
         // ---------- 교시 ----------
         var n = Prefs.periodsOn(this, LocalDate.parse(ds))
